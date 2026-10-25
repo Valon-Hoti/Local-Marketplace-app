@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Session } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
+import { handleAuthRedirectUrl } from '../lib/auth';
 import {
   ArrowLeft,
   Home,
@@ -173,6 +175,19 @@ export default function App() {
     if (Platform.OS !== 'web') {
       Notifications.requestPermissionsAsync();
     }
+
+    // Handle OAuth redirect deep links (e.g. cold start and runtime events)
+    Linking.getInitialURL().then((url) => {
+      if (url) handleAuthRedirectUrl(url);
+    });
+
+    const linkSub = Linking.addEventListener('url', (event) => {
+      if (event.url) handleAuthRedirectUrl(event.url);
+    });
+
+    return () => {
+      linkSub.remove();
+    };
   }, [fetchUnreadCount]);
 
   useEffect(() => {

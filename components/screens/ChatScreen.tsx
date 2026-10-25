@@ -1,22 +1,22 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { Image } from 'expo-image';
+import { ArrowLeft, Send as SendIcon, Trash2 } from 'lucide-react-native';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Text,
   TouchableOpacity,
-  Alert,
-  Platform,
-  Modal,
-  KeyboardAvoidingView,
+  View,
 } from 'react-native';
-import { Image } from 'expo-image';
+import { Bubble, GiftedChat, IMessage, InputToolbar, Send } from 'react-native-gifted-chat';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GiftedChat, IMessage, Bubble, InputToolbar, Send } from 'react-native-gifted-chat';
-import { ArrowLeft, Trash2, Send as SendIcon } from 'lucide-react-native';
-import { ChatProps } from '../../types/marketplace';
 import { styles } from '../../constants/styles';
-import { getSafeImageUri, formatListingPrice } from '../../utils/helpers';
-import { supabase, checkSupportsBuyerId } from '../../lib/supabase';
 import { checkRateLimit, getRemainingRateLimitTime, sanitizeText } from '../../lib/security';
+import { checkSupportsBuyerId, supabase } from '../../lib/supabase';
+import { ChatProps } from '../../types/marketplace';
+import { formatListingPrice, getSafeImageUri } from '../../utils/helpers';
 import { SwipeBackContainer, useSwipeBack } from '../common/SwipeBackContainer';
 import { SellerProfileScreen } from './SellerProfileScreen';
 

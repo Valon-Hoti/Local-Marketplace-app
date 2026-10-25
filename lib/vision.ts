@@ -4,6 +4,142 @@ import { checkRateLimit, getRemainingRateLimitTime } from './security';
 // Google Cloud Vision API Integration
 // Free Tier: 1,000 units/month
 
+// In-memory cache for dynamically translated labels to prevent redundant network calls
+const DYNAMIC_TRANSLATION_CACHE: Record<string, string> = {};
+
+// Helper to capitalize first letter of each keyword
+const capitalize = (text: string): string => {
+    if (!text) return '';
+    return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
+// Comprehensive dictionary for instant, offline Albanian translations of common Vision labels
+const STATIC_ALBANIAN_TRANSLATIONS: Record<string, string> = {
+    // FURNITURE & HOME DECOR
+    "furniture": "Mobilje", "table": "Tavolinë", "chair": "Karrige", "desk": "Tavolinë Pune",
+    "couch": "Divan", "sofa": "Divan", "bed": "Krevat", "wood": "Dru", "room": "Dhomë",
+    "cabinet": "Dollap", "shelf": "Raft", "lamp": "Llambë", "mirror": "Pasqyrë", "rug": "Tapet",
+    "carpet": "Tapet", "curtain": "Perde", "door": "Derë", "window": "Dritare", "floor": "Dysheme",
+    "pillow": "Jastëk", "cushion": "Jastëk", "mattress": "Dyshek", "wardrobe": "Dollap Rrobash",
+    "drawer": "Sirtar", "stool": "Stol", "bench": "Bankë", "armchair": "Kolltuk",
+    "dining table": "Tavolinë Ngrënie", "coffee table": "Tavolinë Mesit", "vase": "Vazo",
+    "clock": "Orë Muri", "wall clock": "Orë Muri", "lighting": "Ndriçim", "chandelier": "Kandil",
+
+    // ELECTRONICS, COMPUTERS & GADGETS
+    "computer": "Kompjuter", "laptop": "Laptop", "keyboard": "Tastierë", "mouse": "Mius",
+    "monitor": "Monitor", "electronics": "Elektronikë", "electronic device": "Pajisje Elektronike",
+    "phone": "Telefon", "mobile phone": "Telefon Celular", "smartphone": "Telefon Inteligjent",
+    "tablet": "Tablet", "camera": "Kamerë", "television": "Televizor", "tv": "Televizor",
+    "headphones": "Kufje", "earphones": "Kufje", "audio equipment": "Pajisje Audio",
+    "speaker": "Altoparlant", "battery": "Bateri", "charger": "Karikues", "cable": "Kabllo",
+    "screen": "Ekran", "display device": "Ekran", "remote": "Telekomandë",
+    "smartwatch": "Orë Inteligjente", "gadget": "Pajisje", "personal computer": "Kompjuter",
+    "desktop computer": "Kompjuter Tavoline", "computer hardware": "Pjesë Kompjuteri",
+    "peripheral": "Pajisje Periferike", "mobile phone case": "Mbrojtëse Telefoni",
+    "printer": "Printer", "game console": "Konzolë Lojërash", "video game": "Video Lojë",
+
+    // FASHION, CLOTHING & ACCESSORIES
+    "clothing": "Veshje", "apparel": "Veshje", "shirt": "Këmishë", "t-shirt": "Bluzë",
+    "active shirt": "Bluzë Sportive", "top": "Bluzë", "outerwear": "Veshje e Sipërme",
+    "pants": "Pantallona", "trousers": "Pantallona", "jeans": "Xhinse", "denim": "Xhins",
+    "shoe": "Këpucë", "shoes": "Këpucë", "footwear": "Këpucë", "sneakers": "Atlete",
+    "dress": "Fustan", "jacket": "Xhaketë", "coat": "Pallto", "hoodie": "Duks",
+    "sweater": "Triko", "cardigan": "Triko", "skirt": "Fund", "suit": "Kostum",
+    "tie": "Kollare", "hat": "Kapelë", "cap": "Kapele", "scarf": "Shall", "gloves": "Doreza",
+    "sock": "Çorape", "socks": "Çorape", "boot": "Çizme", "boots": "Çizme", "sandals": "Sandale",
+    "slippers": "Papuçe", "bag": "Çantë", "handbag": "Çantë Dore", "backpack": "Çantë Shpine",
+    "luggage and bags": "Çanta & Valixhe", "wallet": "Portofol", "glasses": "Syze",
+    "sunglasses": "Syze Dielli", "eyewear": "Syze", "watch": "Orë", "jewelry": "Bizhuteri",
+    "fashion accessory": "Aksesor Mode", "ring": "Unazë", "necklace": "Gjerdan",
+    "bracelet": "Byzylyk", "umbrella": "Çadër", "belt": "Rrip", "sleeve": "Mëngë",
+    "collar": "Jakë", "pocket": "Xhep", "sportswear": "Veshje Sportive",
+
+    // VEHICLES & AUTOMOTIVE
+    "car": "Veturë", "vehicle": "Automjet", "motor vehicle": "Automjet", "automotive design": "Dizajn Automjeti",
+    "automotive exterior": "Pjesë e Jashtme Automjeti", "automotive lighting": "Drita Automjeti",
+    "automotive tire": "Gomë Automjeti", "wheel": "Rrotë", "tire": "Gomë", "rim": "Bandash",
+    "bicycle": "Biçikletë", "bike": "Biçikletë", "motorcycle": "Motor", "scooter": "Skuter",
+    "truck": "Kamion", "bus": "Autobus", "van": "Furgon", "boat": "Varkë", "helmet": "Helmetë",
+    "motorcycle helmet": "Helmetë Motori", "headlamp": "Fener", "bumper": "Parakolp",
+    "steering wheel": "Timon", "vehicle door": "Derë Makine", "tread": "Gomë",
+
+    // MUSIC, SPORTS & HOBBIES
+    "guitar": "Kitare", "piano": "Piano", "drum": "Daulle", "violin": "Violinë",
+    "music": "Muzikë", "instrument": "Instrument", "musical instrument": "Instrument Muzikor",
+    "toy": "Lodër", "game": "Lojë", "ball": "Top", "sport": "Sport", "sports equipment": "Pajisje Sportive",
+    "racket": "Raketë", "book": "Libër", "stationery": "Mjete Shkollore",
+
+    // KITCHEN, APPLIANCES & TOOLS
+    "tool": "Vegël", "drill": "Trapan", "hammer": "Çekiç", "screwdriver": "Kaçavidë",
+    "wrench": "Çelës Vegël", "bottle": "Shishe", "cup": "Filxhan", "glass": "Gotë",
+    "plate": "Pjatë", "bowl": "Tas", "fork": "Pirun", "knife": "Thikë", "spoon": "Lugë",
+    "pan": "Tigan", "pot": "Tenxhere", "cookware": "Enë Gatimi", "tableware": "Enë Tavoline",
+    "appliance": "Pajisje Shtëpiake", "home appliance": "Pajisje Shtëpiake",
+    "major appliance": "Pajisje Shtëpiake", "refrigerator": "Frigorifer", "fridge": "Frigorifer",
+    "oven": "Furrë", "stove": "Sobë", "microwave": "Mikrovalë", "washer": "Lavatriçe",
+    "washing machine": "Lavatriçe", "dishwasher": "Enëlarëse",
+
+    // NATURE, PETS & MISCELLANEOUS
+    "plant": "Bimë", "flower": "Lule", "tree": "Pemë", "grass": "Bar", "sky": "Qiell",
+    "building": "Ndërtesë", "house": "Shtëpi", "road": "Rrugë", "water": "Ujë",
+    "food": "Ushqim", "fruit": "Frutë", "vegetable": "Perime", "dog": "Qen", "cat": "Mace",
+    "pet": "Kafshë Shtëpiake", "animal": "Kafshë", "leather": "Lëkurë", "metal": "Metal",
+    "plastic": "Plastikë", "box": "Kuti", "carton": "Karton"
+};
+
+// Batch translate English label texts to Albanian dynamically using translation API
+const translateLabelsToAlbanian = async (missingWords: string[]): Promise<Record<string, string>> => {
+    if (missingWords.length === 0) return {};
+
+    try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 4000);
+
+        const query = encodeURIComponent(missingWords.join('\n'));
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=sq&dt=t&q=${query}`;
+
+        const res = await fetch(url, {
+            signal: controller.signal,
+            headers: { 'Accept': 'application/json' },
+        });
+        clearTimeout(timeoutId);
+
+        if (!res.ok) return {};
+
+        const data = await res.json();
+        const results: Record<string, string> = {};
+
+        if (Array.isArray(data) && Array.isArray(data[0])) {
+            const lines = data[0]
+                .map((item: any) => (Array.isArray(item) && typeof item[0] === 'string' ? item[0].replace(/\n$/, '').trim() : ''))
+                .filter(Boolean);
+
+            if (lines.length === missingWords.length) {
+                missingWords.forEach((word, idx) => {
+                    if (lines[idx]) {
+                        results[word.toLowerCase()] = lines[idx];
+                    }
+                });
+            } else {
+                data[0].forEach((item: any) => {
+                    if (Array.isArray(item) && item[0] && item[1]) {
+                        const orig = String(item[1]).replace(/\n$/, '').trim().toLowerCase();
+                        const trans = String(item[0]).replace(/\n$/, '').trim();
+                        if (orig && trans) {
+                            results[orig] = trans;
+                        }
+                    }
+                });
+            }
+        }
+
+        return results;
+    } catch (err) {
+        console.warn('Dynamic translation to Albanian failed or timed out:', err);
+        return {};
+    }
+};
+
 export const analyzeImage = async (base64Image: string, lang: string = 'sq'): Promise<{ label: string, score: number }[]> => {
     try {
         if (!CONFIG.GOOGLE_CLOUD_VISION_API_KEY) {
@@ -53,13 +189,11 @@ export const analyzeImage = async (base64Image: string, lang: string = 'sq'): Pr
         });
 
         const data = await response.json();
-        console.log("GOOGLE VISION RAW RESPONSE:", JSON.stringify(data).substring(0, 500) + "..."); // Log first 500 chars
 
         // Check for Google API Errors specifically
         if (data.error) {
             console.error("Google Vision API Error Full:", JSON.stringify(data));
 
-            // Check for Billing specific error
             const isBillingError = JSON.stringify(data.error).includes('BILLING_DISABLED') ||
                 data.error.message?.includes('billing');
 
@@ -75,7 +209,6 @@ export const analyzeImage = async (base64Image: string, lang: string = 'sq'): Pr
         }
 
         if (!data.responses || data.responses.length === 0) {
-            // If responses is empty but no error, it's weird but possible.
             console.warn("Google returned empty responses array");
             throw new Error("Google nuk ktheu asnjë përgjigje valide.");
         }
@@ -86,68 +219,81 @@ export const analyzeImage = async (base64Image: string, lang: string = 'sq'): Pr
             return [];
         }
 
-        // Extended Dictionary for translation
-        const ALBANIAN_TRANSLATIONS: Record<string, string> = {
-            // FURNITURE & HOME
-            "furniture": "Mobilje", "table": "Tavolinë", "chair": "Karrige", "desk": "Tavolinë Pune",
-            "couch": "Divan", "sofa": "Divan", "bed": "Krevat", "wood": "Dru", "room": "Dhomë",
-            "cabinet": "Dollap", "shelf": "Raft", "lamp": "Llambë", "mirror": "Pasqyrë", "rug": "Tapet",
-            "carpet": "Tapet", "curtain": "Perde", "door": "Derë", "window": "Dritare", "floor": "Dysheme",
+        const isEnglish = (lang || '').toLowerCase().startsWith('en');
 
-            // ELECTRONICS & GADGETS
-            "computer": "Kompjuter", "laptop": "Laptop", "keyboard": "Tastierë", "mouse": "Mius",
-            "monitor": "Monitor", "electronics": "Elektronikë", "phone": "Telefon", "mobile phone": "Telefon Celular",
-            "tablet": "Tablet", "camera": "Kamerë", "television": "Televizor", "tv": "Televizor",
-            "headphones": "Kufje", "speaker": "Altoparlant", "battery": "Bateri", "charger": "Karikues",
-            "cable": "Kabllo", "screen": "Ekrani", "remote": "Telekomandë", "smartwatch": "Orë Inteligjente",
+        // 1. IF APP IS IN ENGLISH: Return purely English labels without translating to Albanian
+        if (isEnglish) {
+            const seenEn = new Set<string>();
+            const englishResults: { label: string; score: number }[] = [];
 
-            // FASHION & CLOTHING
-            "clothing": "Veshje", "shirt": "Këmishë", "t-shirt": "Bluzë", "pants": "Pantallona",
-            "jeans": "Xhinse", "shoe": "Këpucë", "sneakers": "Atlete", "dress": "Fustan",
-            "jacket": "Xhaketë", "coat": "Pallto", "hat": "Kapelë", "cap": "Kapele", "scarf": "Shall",
-            "gloves": "Doreza", "sock": "Çorape", "boot": "Çizme", "suit": "Kostum", "tie": "Kollare",
-            "bag": "Çantë", "handbag": "Çantë Dore", "backpack": "Çantë Shpine", "wallet": "Portofol",
-            "glasses": "Syze", "sunglasses": "Syze Dielli", "watch": "Orë", "jewelry": "Bizhuteri",
-            "ring": "Unazë", "necklace": "Gjerdan", "bracelet": "Byzylyk", "umbrella": "Çadër",
+            for (const item of labels) {
+                const desc = capitalize((item.description || '').trim());
+                if (desc && !seenEn.has(desc.toLowerCase())) {
+                    seenEn.add(desc.toLowerCase());
+                    englishResults.push({
+                        label: desc,
+                        score: item.score || 0,
+                    });
+                }
+            }
 
-            // VEHICLES
-            "car": "Veturë", "vehicle": "Automjet", "wheel": "Rrotë", "tire": "Gomë",
-            "bicycle": "Biçikletë", "bike": "Biçikletë", "motorcycle": "Mootor", "scooter": "Skuter",
-            "truck": "Kamion", "bus": "Autobus", "van": "Furgon", "boat": "Varkë", "helmet": "Helmetë",
+            return englishResults;
+        }
 
-            // MUSIC & HOBBIES
-            "guitar": "Kitare", "piano": "Piano", "drum": "Daulle", "violin": "Violinë",
-            "music": "Muzikë", "instrument": "Instrument", "toy": "Lodër", "game": "Lojë",
-            "ball": "Top", "sport": "Sport", "racket": "Raketë", "book": "Libër",
-
-            // KITCHEN & TOOLS
-            "tool": "Vegël", "drill": "Trapan", "hammer": "Çekiç", "screwdriver": "Kaçavidë",
-            "bottle": "Shishe", "cup": "Filxhan", "glass": "Gotë", "plate": "Pjatë", "bowl": "Tas",
-            "fork": "Pirun", "knife": "Thikë", "spoon": "Lugë", "pan": "Tigan", "pot": "Tenxhere",
-            "appliance": "Pajisje", "refrigerator": "Frigorifer", "fridge": "Frigorifer",
-            "oven": "Furrë", "stove": "Sobë", "microwave": "Mikrovalë", "washer": "Lavatriçe",
-
-            // NATURE & MISC
-            "plant": "Bimë", "flower": "Lule", "tree": "Pema", "grass": "Bari", "sky": "Qielli",
-            "building": "Ndërtesë", "house": "Shtëpi", "road": "Rrugë", "water": "Ujë",
-            "food": "Ushqim", "fruit": "Fruta", "vegetable": "Perime", "dog": "Qen", "cat": "Mace"
-        };
-
-        return labels.map((label: any) => {
-            const englishText = label.description;
+        // 2. IF APP IS IN ALBANIAN: Translate all detected labels to Albanian
+        // Check which labels are missing from both static dictionary and dynamic cache
+        const missingForTranslation: string[] = [];
+        for (const item of labels) {
+            const englishText = (item.description || '').trim();
             const lowerText = englishText.toLowerCase();
-            const score = label.score || 0;
-            // Case-insensitive lookup
-            const translated = ALBANIAN_TRANSLATIONS[lowerText] || englishText;
+            if (
+                englishText &&
+                !STATIC_ALBANIAN_TRANSLATIONS[lowerText] &&
+                !DYNAMIC_TRANSLATION_CACHE[lowerText] &&
+                !missingForTranslation.includes(englishText)
+            ) {
+                missingForTranslation.push(englishText);
+            }
+        }
 
-            return {
-                label: translated, // Return Translated if found, else original English
-                score: score
-            };
-        });
+        // Dynamically translate any unknown words to Albanian in one batch request
+        if (missingForTranslation.length > 0) {
+            const newTranslations = await translateLabelsToAlbanian(missingForTranslation);
+            for (const [enKey, sqVal] of Object.entries(newTranslations)) {
+                if (sqVal) {
+                    DYNAMIC_TRANSLATION_CACHE[enKey.toLowerCase()] = sqVal;
+                }
+            }
+        }
+
+        // Assemble Albanian results, avoiding duplicates (e.g. if Couch & Sofa both map to Divan)
+        const seenSq = new Set<string>();
+        const albanianResults: { label: string; score: number }[] = [];
+
+        for (const item of labels) {
+            const englishText = (item.description || '').trim();
+            const lowerText = englishText.toLowerCase();
+            const score = item.score || 0;
+
+            const translated =
+                DYNAMIC_TRANSLATION_CACHE[lowerText] ||
+                STATIC_ALBANIAN_TRANSLATIONS[lowerText] ||
+                englishText;
+
+            const finalLabel = capitalize(translated);
+
+            if (finalLabel && !seenSq.has(finalLabel.toLowerCase())) {
+                seenSq.add(finalLabel.toLowerCase());
+                albanianResults.push({
+                    label: finalLabel,
+                    score: score,
+                });
+            }
+        }
+
+        return albanianResults;
     } catch (error: any) {
         console.error('Error analyzing image:', error);
-        // Throw the error so the UI can alert it
         throw new Error(error.message || "Gabim i panjohur gjatë analizimit.");
     }
 };
