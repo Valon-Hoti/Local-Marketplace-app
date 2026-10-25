@@ -313,9 +313,13 @@ export const ProfileScreen = memo(
             onPress: async () => {
               try {
                 setLoading(true);
-                await supabase.from('listings').delete().eq('seller_id', session.user.id);
-                await supabase.from('favorites').delete().eq('user_id', session.user.id);
-                await supabase.from('profiles').delete().eq('id', session.user.id);
+                const { error: rpcError } = await supabase.rpc('delete_user_account');
+                if (rpcError) {
+                  console.warn('RPC delete_user_account error, falling back to client delete:', rpcError);
+                  await supabase.from('listings').delete().eq('seller_id', session.user.id);
+                  await supabase.from('favorites').delete().eq('user_id', session.user.id);
+                  await supabase.from('profiles').delete().eq('id', session.user.id);
+                }
                 setShowSettings(false);
                 await onLogout();
                 Alert.alert(t.accountDeletedTitle, t.accountDeletedDesc);

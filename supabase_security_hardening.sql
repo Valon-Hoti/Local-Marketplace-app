@@ -306,3 +306,43 @@ CREATE INDEX IF NOT EXISTS idx_messages_user_id ON public.messages(user_id);
 CREATE INDEX IF NOT EXISTS idx_favorites_user_id ON public.favorites(user_id);
 CREATE INDEX IF NOT EXISTS idx_favorites_listing_id ON public.favorites(listing_id);
 
+/* D. Funksion i sigurt për fshirjen e plotë të llogarisë nga vetë përdoruesi (Full Account Deletion) */
+CREATE OR REPLACE FUNCTION public.delete_user_account()
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, auth
+AS $$
+DECLARE
+  current_user_id UUID;
+BEGIN
+  -- Merr ID e përdoruesit të kyçur
+  current_user_id := auth.uid();
+  
+  IF current_user_id IS NULL THEN
+    RAISE EXCEPTION 'Nuk jeni i kyçur!';
+  END IF;
+
+  -- 1. Fshi shpalljet e përdoruesit
+  DELETE FROM public.listings WHERE seller_id = current_user_id;
+
+  -- 2. Fshi postimet e ruajtura (favoritet)
+  DELETE FROM public.favorites WHERE user_id = current_user_id;
+
+  -- 3. Fshi mesazhet ku ky përdorues është dërgues ose blerës
+  DELETE FROM public.messages WHERE user_id = current_user_id;
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'messages' AND column_name = 'buyer_id') THEN
+    DELETE FROM public.messages WHERE buyer_id = current_user_id;
+  END IF;
+
+  -- 4. Fshi profilin publik
+  DELETE FROM public.profiles WHERE id = current_user_id;
+
+  -- 5. Fshi përdoruesin përfundimisht nga auth.users (Supabase Auth)
+  DELETE FROM auth.users WHERE id = current_user_id;
+END;
+$$;
+
+-- Lejo vetëm përdoruesit e kyçur ta thërrasin këtë funksion për llogarinë e tyre
+GRANT EXECUTE ON FUNCTION public.delete_user_account() TO authenticated;
+
