@@ -52,6 +52,10 @@ export function ChatScreen({ session, listing, onBack, theme, t, onViewListingDe
     }
   }, [initialOtherId, fetchProfile]);
 
+  // Use a ref for avatar to avoid re-creating fetchMessages when avatar changes
+  const otherAvatarRef = React.useRef(otherUser.avatar);
+  React.useEffect(() => { otherAvatarRef.current = otherUser.avatar; }, [otherUser.avatar]);
+
   const fetchMessages = useCallback(async () => {
     try {
       const hasBuyerId = await checkSupportsBuyerId();
@@ -90,6 +94,7 @@ export function ChatScreen({ session, listing, onBack, theme, t, onViewListingDe
           fetchProfile(targetId);
         }
 
+        const currentAvatar = otherAvatarRef.current;
         setMessages(
           data.map((msg: any) => ({
             _id: msg._id ?? msg.id ?? String(msg.created_at || Math.random()),
@@ -99,7 +104,7 @@ export function ChatScreen({ session, listing, onBack, theme, t, onViewListingDe
               _id: msg.user_id,
               name: msg.user_name || 'User',
               avatar:
-                msg.user_id === session.user.id ? undefined : otherUser.avatar ? getSafeImageUri(otherUser.avatar) : undefined,
+                msg.user_id === session.user.id ? undefined : currentAvatar ? getSafeImageUri(currentAvatar) : undefined,
             },
           }))
         );
@@ -107,7 +112,14 @@ export function ChatScreen({ session, listing, onBack, theme, t, onViewListingDe
     } catch (err) {
       console.error('fetchMessages exception:', err);
     }
-  }, [listing.id, listing.seller_id, session.user.id, currentBuyerId, isMeSeller, otherUser.avatar, fetchProfile]);
+  }, [listing.id, listing.seller_id, session.user.id, currentBuyerId, isMeSeller, fetchProfile]);
+
+  // Debounce realtime updates to prevent flickering
+  const fetchTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debouncedFetch = useCallback(() => {
+    if (fetchTimeoutRef.current) clearTimeout(fetchTimeoutRef.current);
+    fetchTimeoutRef.current = setTimeout(() => fetchMessages(), 300);
+  }, [fetchMessages]);
 
   useEffect(() => {
     fetchMessages();
@@ -115,13 +127,15 @@ export function ChatScreen({ session, listing, onBack, theme, t, onViewListingDe
     const channel = supabase
       .channel(channelName)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages', filter: `listing_id=eq.${listing.id}` }, () =>
-        fetchMessages()
+        debouncedFetch()
       )
       .subscribe();
     return () => {
+      if (fetchTimeoutRef.current) clearTimeout(fetchTimeoutRef.current);
       supabase.removeChannel(channel);
     };
-  }, [listing.id, currentBuyerId, session.user.id, fetchMessages]);
+  }, [listing.id, currentBuyerId, session.user.id, fetchMessages, debouncedFetch]);
+
 
   const onSend = useCallback(
     async (newMessages: IMessage[] = []) => {
