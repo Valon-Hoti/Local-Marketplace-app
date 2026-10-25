@@ -326,7 +326,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.card }]}>
-      <StatusBar barStyle={theme.isDark ? 'light-content' : 'dark-content'} backgroundColor={theme.card} />
+      <StatusBar barStyle={theme.isDark ? 'light-content' : 'dark-content'} />
       <View style={[styles.content, { backgroundColor: theme.background }]}>
         <View style={{ flex: 1, display: currentTab === 'home' ? 'flex' : 'none' }}>
           <HomeScreen

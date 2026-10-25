@@ -57,7 +57,7 @@ export const HomeScreen = forwardRef(
     const [searchHistory, setSearchHistory] = useState<string[]>([]);
     const [remoteSuggestions, setRemoteSuggestions] = useState<string[]>([]);
     const flatListRef = useRef<FlatList>(null);
-    const searchInputRef = useRef<TextInput>(null);
+    const searchInputRef = useRef<any>(null);
 
     const dismissSearch = useCallback(() => {
       setIsSearchFocused(false);
@@ -692,7 +692,7 @@ export const HomeScreen = forwardRef(
                 <View style={{ paddingVertical: 20, alignItems: 'center' }}>
                   <ActivityIndicator size="small" color={theme.primary} />
                 </View>
-              ) : null
+              ) : undefined
             }
             ListEmptyComponent={
               <View style={styles.emptyState}>

@@ -29,7 +29,7 @@ export const ZoomableImageModalItem = ({
   height: number;
   onZoomChange: (isZoomed: boolean) => void;
 }) => {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<any>(null);
   const [zoomed, setZoomed] = useState(false);
   const lastTapRef = useRef<number>(0);
 
