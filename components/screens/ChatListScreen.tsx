@@ -49,18 +49,19 @@ export const ChatListItem = memo(
             paddingHorizontal: 12,
           },
         ]}
-        onPress={() =>
+        onPress={() => {
+          const convKey = `${item.listing.id}_${item.other_user_id}`;
           selectionMode
-            ? onToggleSelection(item.listing.id)
+            ? onToggleSelection(convKey)
             : onSelect({
                 ...item.listing,
                 chat_other_user_id: item.other_user_id,
                 chat_other_user_name: item.other_user_name,
                 chat_other_user_avatar: item.other_user_avatar,
                 chat_buyer_id: item.listing.chat_buyer_id,
-              })
-        }
-        onLongPress={() => onToggleSelection(item.listing.id)}
+              });
+        }}
+        onLongPress={() => onToggleSelection(`${item.listing.id}_${item.other_user_id}`)}
         activeOpacity={0.7}
       >
         {selectionMode && (
@@ -225,7 +226,7 @@ export const ChatListScreen = memo(
 
     // SELECTION MODE STATE
     const [selectionMode, setSelectionMode] = useState(false);
-    const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
     const fetchChats = useCallback(
       async (showSpinner = true) => {
@@ -233,14 +234,22 @@ export const ChatListScreen = memo(
         if (showSpinner) setRefreshing(true);
         try {
           const myId = session.user.id;
+          const myIdNorm = String(myId || '').toLowerCase().trim();
           const hasBuyerId = await checkSupportsBuyerId();
 
           // 1. Get listings I own
           const { data: myListings } = await supabase.from('listings').select('id').eq('seller_id', myId);
           const myListingIds = myListings?.map((l) => l.id) || [];
+          const myListingIdSet = new Set(myListingIds.map((id) => String(id)));
 
-          // 2. Get listings where I sent a message as buyer
-          const { data: mySentMessages } = await supabase.from('messages').select('listing_id').eq('user_id', myId);
+          // 2. Get listings where I am buyer (sent message or buyer_id)
+          let buyerMsgQuery = supabase.from('messages').select('listing_id');
+          if (hasBuyerId) {
+            buyerMsgQuery = buyerMsgQuery.or(`user_id.eq.${myId},buyer_id.eq.${myId}`);
+          } else {
+            buyerMsgQuery = buyerMsgQuery.eq('user_id', myId);
+          }
+          const { data: mySentMessages } = await buyerMsgQuery;
           const buyerListingIds = [...new Set(mySentMessages?.map((m) => m.listing_id) || [])];
 
           // 3. If I own listings, check for messages on those listings
@@ -288,31 +297,46 @@ export const ChatListScreen = memo(
           >();
 
           for (const msg of allMsgs) {
-            const isMyListing = myListingIds.includes(msg.listing_id);
-            let bId = hasBuyerId ? msg.buyer_id : null;
-            if (!bId) {
-              bId = isMyListing ? (msg.user_id !== myId ? msg.user_id : '') : myId;
-            }
-            if (!bId && isMyListing) {
-              const otherInListing = allMsgs.find(
-                (m) => m.listing_id === msg.listing_id && m.user_id !== myId
-              );
-              bId = otherInListing ? otherInListing.user_id : '';
-            }
-            if (!bId && isMyListing) continue;
-            if (!isMyListing) bId = myId;
+            const msgUserIdNorm = String(msg.user_id || '').toLowerCase().trim();
+            const isFromMe = msgUserIdNorm === myIdNorm;
+            const isMyListing = myListingIdSet.has(String(msg.listing_id));
 
+            let bId = hasBuyerId && msg.buyer_id ? String(msg.buyer_id).toLowerCase().trim() : null;
+
+            if (isMyListing) {
+              if (!bId) {
+                bId = !isFromMe ? msgUserIdNorm : '';
+              }
+              if (!bId) {
+                const otherInListing = allMsgs.find(
+                  (m) =>
+                    String(m.listing_id) === String(msg.listing_id) &&
+                    String(m.user_id || '').toLowerCase().trim() !== myIdNorm
+                );
+                bId = otherInListing ? String(otherInListing.user_id || '').toLowerCase().trim() : '';
+              }
+              if (!bId) continue;
+            } else {
+              // I am the buyer for this listing
+              if (bId && bId !== myIdNorm && !isFromMe) {
+                // Belongs to another buyer on this listing
+                continue;
+              }
+              bId = myIdNorm;
+            }
+
+            const isUnreadForMe = !msg.is_read && !isFromMe;
             const convKey = `${msg.listing_id}_${bId}`;
             const existing = convMap.get(convKey);
             if (!existing) {
               convMap.set(convKey, {
-                listing_id: msg.listing_id,
+                listing_id: Number(msg.listing_id),
                 buyer_id: bId,
                 lastMsg: msg,
-                unreadCount: !msg.is_read && msg.user_id !== myId ? 1 : 0,
+                unreadCount: isUnreadForMe ? 1 : 0,
               });
             } else {
-              if (!msg.is_read && msg.user_id !== myId) {
+              if (isUnreadForMe) {
                 existing.unreadCount += 1;
               }
             }
@@ -339,7 +363,8 @@ export const ChatListScreen = memo(
           for (const c of convList) {
             const listing = listingMap.get(c.listing_id);
             if (!listing) continue;
-            const otherId = listing.seller_id === myId ? c.buyer_id : listing.seller_id;
+            const isMeSeller = String(listing.seller_id || '').toLowerCase().trim() === myIdNorm;
+            const otherId = isMeSeller ? c.buyer_id : listing.seller_id;
             if (otherId) neededUserIds.add(otherId);
           }
 
@@ -347,7 +372,7 @@ export const ChatListScreen = memo(
             .from('profiles')
             .select('id, display_name, avatar_url')
             .in('id', Array.from(neededUserIds));
-          const profileMap = new Map((profilesData || []).map((p) => [p.id, p]));
+          const profileMap = new Map((profilesData || []).map((p) => [String(p.id).toLowerCase().trim(), p]));
 
           // 9. Build enriched conversations
           const enriched: ConversationItem[] = [];
@@ -355,9 +380,9 @@ export const ChatListScreen = memo(
             const listing = listingMap.get(c.listing_id);
             if (!listing) continue;
 
-            const isMeSeller = listing.seller_id === myId;
+            const isMeSeller = String(listing.seller_id || '').toLowerCase().trim() === myIdNorm;
             const otherUserId = isMeSeller ? c.buyer_id : listing.seller_id;
-            const otherProfile = profileMap.get(otherUserId);
+            const otherProfile = profileMap.get(String(otherUserId || '').toLowerCase().trim());
             const otherName = otherProfile?.display_name || (isMeSeller ? 'Blerës' : listing.seller_name || 'Shitës');
             const otherAvatar = otherProfile?.avatar_url || null;
 
@@ -413,24 +438,25 @@ export const ChatListScreen = memo(
 
     useImperativeHandle(ref, () => ({
       refreshData: () => fetchChats(),
-      markAsRead: (listingId: number) => {
-        setConversations((prev) => prev.map((c) => (c.listing.id === listingId ? { ...c, unread_count: 0 } : c)));
+      markAsRead: (listingId: number | string) => {
+        setConversations((prev) =>
+          prev.map((c) => (String(c.listing.id) === String(listingId) ? { ...c, unread_count: 0 } : c))
+        );
       },
     }));
 
-    const handleToggleSelection = (id: number) => {
+    const handleToggleSelection = useCallback((convKey: string) => {
       setSelectedIds((prev) => {
         const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else {
-          next.add(id);
-          if (!selectionMode) setSelectionMode(true);
+        if (next.has(convKey)) {
+          next.delete(convKey);
+        } else {
+          next.add(convKey);
         }
-        if (next.size === 0 && selectionMode) setSelectionMode(false);
         return next;
       });
-      if (!selectionMode) setSelectionMode(true);
-    };
+      setSelectionMode(true);
+    }, []);
 
     const handleBulkDelete = async () => {
       Alert.alert(t.delete, t.deleteConfirm, [
@@ -440,9 +466,15 @@ export const ChatListScreen = memo(
           style: 'destructive',
           onPress: async () => {
             setLoading(true);
-            const idsToDelete = Array.from(selectedIds);
-            for (const lid of idsToDelete) {
-              await supabase.from('messages').delete().eq('listing_id', lid);
+            const keysToDelete = Array.from(selectedIds);
+            for (const key of keysToDelete) {
+              const [listingId, buyerId] = key.split('_');
+              // Delete messages for this specific conversation (listing + buyer pair)
+              let query = supabase.from('messages').delete().eq('listing_id', Number(listingId));
+              if (buyerId) {
+                query = query.or(`user_id.eq.${buyerId},buyer_id.eq.${buyerId}`);
+              }
+              await query;
             }
             setSelectionMode(false);
             setSelectedIds(new Set());
@@ -583,7 +615,7 @@ export const ChatListScreen = memo(
               theme={theme}
               t={t}
               selectionMode={selectionMode}
-              isSelected={selectedIds.has(item.listing.id)}
+              isSelected={selectedIds.has(`${item.listing.id}_${item.other_user_id}`)}
               onToggleSelection={handleToggleSelection}
             />
           )}

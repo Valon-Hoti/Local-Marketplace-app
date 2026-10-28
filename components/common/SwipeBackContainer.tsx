@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useRef, useEffect, useCallback } from 'react';
-import { View, Animated, Dimensions, PanResponder } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useRef } from 'react';
+import { Animated, Dimensions, PanResponder, View } from 'react-native';
 
 export const SwipeBackContext = createContext<{ onBack: () => void } | null>(null);
 export const useSwipeBack = () => useContext(SwipeBackContext);

@@ -116,6 +116,45 @@ function patchKeyboardController() {
   }
 }
 
+// 4. Patch expo-notifications TopicSubscriptionModule.android.js for Expo Go SDK 53+
+function patchExpoNotifications() {
+  const notifFile = path.join(
+    __dirname,
+    '..',
+    'node_modules',
+    'expo-notifications',
+    'build',
+    'TopicSubscriptionModule.android.js'
+  );
+  if (!fs.existsSync(notifFile)) return;
+  let content = fs.readFileSync(notifFile, 'utf8');
+  if (content.includes('requireOptionalNativeModule')) {
+    console.log(`[patch-expo-notifications] Already patched: ${notifFile}`);
+    return;
+  }
+
+  content = `import { requireOptionalNativeModule } from 'expo';
+
+const fallbackModule = {
+  addListener: () => {},
+  removeListeners: () => {},
+  subscribeToTopicAsync: () => Promise.resolve(null),
+  unsubscribeFromTopicAsync: () => Promise.resolve(null),
+};
+
+const nativeModule =
+  typeof requireOptionalNativeModule === 'function'
+    ? requireOptionalNativeModule('ExpoTopicSubscriptionModule')
+    : null;
+
+export default nativeModule ?? fallbackModule;
+`;
+  fs.writeFileSync(notifFile, content, 'utf8');
+  console.log(`[patch-expo-notifications] Successfully patched: ${notifFile}`);
+}
+
 patchGestureHandler();
 patchGiftedChat();
 patchKeyboardController();
+patchExpoNotifications();
+

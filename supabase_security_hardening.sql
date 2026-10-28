@@ -160,16 +160,18 @@ USING (
   OR auth.uid() IN (SELECT seller_id FROM listings WHERE id = messages.listing_id)
 );
 
-/* Marrësi i mesazhit ose shitësi i shpalljes mund të përditësojë 'is_read' */
+/* Marrësi i mesazhit (blerësi ose shitësi) ose dërguesi mund të përditësojë 'is_read' */
 CREATE POLICY "Users can update received messages"
 ON messages FOR UPDATE
 TO authenticated
 USING (
   auth.uid() = user_id
+  OR (buyer_id IS NOT NULL AND auth.uid() = buyer_id)
   OR auth.uid() IN (SELECT seller_id FROM listings WHERE id = messages.listing_id)
 )
 WITH CHECK (
   auth.uid() = user_id
+  OR (buyer_id IS NOT NULL AND auth.uid() = buyer_id)
   OR auth.uid() IN (SELECT seller_id FROM listings WHERE id = messages.listing_id)
 );
 

@@ -59,6 +59,7 @@ import {
   sanitizePhone,
   sanitizeUrl,
 } from '../../lib/security';
+import { getAuthRedirectUri } from '../../lib/auth';
 import { PrimaryButton, InputField } from '../common/UIComponents';
 import { CitySelectionModal } from '../modals/CitySelectionModal';
 import { SwipeDownImageModal, ZoomableImageModalItem } from '../modals/ImageViewerModal';
@@ -254,7 +255,10 @@ export const ProfileScreen = memo(
           return;
         }
         try {
-          const { error } = await supabase.auth.resetPasswordForEmail(session.user.email);
+          const redirectTo = getAuthRedirectUri();
+          const { error } = await supabase.auth.resetPasswordForEmail(session.user.email, {
+            redirectTo,
+          });
           if (error) {
             const msg = error.message || '';
             if (msg.toLowerCase().includes('rate limit') || msg.toLowerCase().includes('rate exceeded')) {

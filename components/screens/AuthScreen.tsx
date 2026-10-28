@@ -16,7 +16,7 @@ import { ChevronRight, Globe, Store, Eye, EyeOff } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { AuthScreenProps } from '../../types/marketplace';
 import { supabase } from '../../lib/supabase';
-import { signInWithGoogle } from '../../lib/auth';
+import { signInWithGoogle, getAuthRedirectUri } from '../../lib/auth';
 import {
   checkRateLimit,
   getRemainingRateLimitTime,
@@ -54,6 +54,12 @@ function GoogleIcon({ size = 20 }: { size?: number }) {
 export function AuthScreen({ onLoginSuccess, onGuestLogin, theme, t, lang, setLang }: AuthScreenProps) {
   const [isLogin, setIsLogin] = useState(true);
   const [isReset, setIsReset] = useState(false);
+  const [resetEmailSent, setResetEmailSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -137,11 +143,13 @@ export function AuthScreen({ onLoginSuccess, onGuestLogin, theme, t, lang, setLa
 
     setLoading(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      const redirectTo = getAuthRedirectUri();
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo,
+      });
       if (error) throw error;
-      Alert.alert(t.success, t.resetLinkSent);
-      setIsReset(false);
-      setIsLogin(true);
+      Alert.alert(t.success, t.resetLinkSent || 'Email-i me linkun dhe kodin u dërgua! Kontrolloni emailin tuaj.');
+      setResetEmailSent(true);
     } catch (error: any) {
       const msg = error?.message || '';
       if (msg.toLowerCase().includes('rate limit') || msg.toLowerCase().includes('rate exceeded')) {
@@ -149,6 +157,51 @@ export function AuthScreen({ onLoginSuccess, onGuestLogin, theme, t, lang, setLa
       } else {
         Alert.alert(t.error, msg);
       }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtpAndReset = async () => {
+    if (!otpCode.trim() || !newPassword) {
+      Alert.alert(t.error, t.fillFields || 'Ju lutem plotësoni të gjitha fushat.');
+      return;
+    }
+    const cleanPass = newPassword.trim();
+    if (!validatePassword(cleanPass)) {
+      Alert.alert(t.error, t.passwordTooShort || 'Fjalëkalimi duhet të ketë të paktën 6 karaktere.');
+      return;
+    }
+    if (cleanPass !== confirmNewPassword.trim()) {
+      Alert.alert(t.error, t.passMismatch || 'Fjalëkalimet nuk përputhen.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error: otpError } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: otpCode.trim(),
+        type: 'recovery',
+      });
+      if (otpError) throw otpError;
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        password: cleanPass,
+      });
+      if (updateError) throw updateError;
+
+      Alert.alert(t.success, 'Fjalëkalimi u ndryshua me sukses! Tani mund të kyçeni.');
+      setIsReset(false);
+      setResetEmailSent(false);
+      setIsLogin(true);
+      setPassword('');
+      setConfirmPassword('');
+      setOtpCode('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+    } catch (err: any) {
+      Alert.alert(t.error, err?.message || 'Kodi i verifikimit është i pasaktë ose ka skaduar.');
     } finally {
       setLoading(false);
     }
@@ -180,36 +233,134 @@ export function AuthScreen({ onLoginSuccess, onGuestLogin, theme, t, lang, setLa
 
   if (isReset) {
     return (
-      <View style={{ flex: 1, backgroundColor: theme.background, justifyContent: 'center', padding: 20 }}>
-        <Text style={{ fontSize: 28, fontWeight: 'bold', color: theme.text, marginBottom: 10, textAlign: 'center' }}>
-          {t.resetPassword}
-        </Text>
-        <Text style={{ fontSize: 14, color: theme.textLight, marginBottom: 30, textAlign: 'center' }}>
-          {t.emailForReset}
-        </Text>
-        <TextInput
-          placeholder={t.email}
-          placeholderTextColor={theme.textLight}
-          value={email}
-          onChangeText={setEmail}
-          style={[{ backgroundColor: theme.inputBg, color: theme.text, borderRadius: 12, padding: 16, marginBottom: 16, fontSize: 16 }, webNoOutline]}
-          autoCapitalize="none"
-        />
-        <TouchableOpacity
-          onPress={handleResetPassword}
-          disabled={loading}
-          style={{ backgroundColor: theme.primary, borderRadius: 12, padding: 16, alignItems: 'center', marginBottom: 16 }}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1, backgroundColor: theme.background }}
+      >
+        <ScrollView
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}
+          keyboardShouldPersistTaps="handled"
         >
-          {loading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>{t.sendResetLink}</Text>
-          )}
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => { setIsReset(false); setIsLogin(true); }} style={{ alignItems: 'center' }}>
-          <Text style={{ color: theme.primary, fontWeight: '600' }}>{t.backToLogin}</Text>
-        </TouchableOpacity>
-      </View>
+          <View style={{ width: '100%', maxWidth: 400, alignSelf: 'center' }}>
+            <Text style={{ fontSize: 26, fontWeight: 'bold', color: theme.text, marginBottom: 8, textAlign: 'center' }}>
+              {t.resetPassword}
+            </Text>
+            <Text style={{ fontSize: 14, color: theme.textLight, marginBottom: 24, textAlign: 'center', lineHeight: 20 }}>
+              {resetEmailSent
+                ? 'Kemi dërguar email-in. Mund të klikoni linkun në email ose të shkruani kodin 6-shifror këtu:'
+                : t.emailForReset}
+            </Text>
+
+            <TextInput
+              placeholder={t.email}
+              placeholderTextColor={theme.textLight}
+              value={email}
+              onChangeText={setEmail}
+              style={[{ backgroundColor: theme.inputBg, color: theme.text, borderRadius: 12, padding: 16, marginBottom: 16, fontSize: 16 }, webNoOutline]}
+              autoCapitalize="none"
+              keyboardType="email-address"
+            />
+
+            {resetEmailSent && (
+              <>
+                <TextInput
+                  placeholder="Kodi nga emaili (psh. 123456)"
+                  placeholderTextColor={theme.textLight}
+                  value={otpCode}
+                  onChangeText={setOtpCode}
+                  style={[{ backgroundColor: theme.inputBg, color: theme.text, borderRadius: 12, padding: 16, marginBottom: 16, fontSize: 16 }, webNoOutline]}
+                  keyboardType="number-pad"
+                  autoCapitalize="none"
+                />
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.inputBg, borderRadius: 12, paddingHorizontal: 16, marginBottom: 16 }}>
+                  <TextInput
+                    placeholder="Fjalëkalimi i ri"
+                    placeholderTextColor={theme.textLight}
+                    value={newPassword}
+                    onChangeText={setNewPassword}
+                    style={[{ flex: 1, color: theme.text, paddingVertical: 16, fontSize: 16 }, webNoOutline]}
+                    secureTextEntry={!showNewPassword}
+                    autoCapitalize="none"
+                  />
+                  <TouchableOpacity onPress={() => setShowNewPassword(!showNewPassword)} style={{ padding: 6 }}>
+                    {showNewPassword ? <EyeOff size={20} color={theme.textLight} /> : <Eye size={20} color={theme.textLight} />}
+                  </TouchableOpacity>
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.inputBg, borderRadius: 12, paddingHorizontal: 16, marginBottom: 16 }}>
+                  <TextInput
+                    placeholder={t.confirmPass || 'Konfirmo fjalëkalimin e ri'}
+                    placeholderTextColor={theme.textLight}
+                    value={confirmNewPassword}
+                    onChangeText={setConfirmNewPassword}
+                    style={[{ flex: 1, color: theme.text, paddingVertical: 16, fontSize: 16 }, webNoOutline]}
+                    secureTextEntry={!showConfirmNewPassword}
+                    autoCapitalize="none"
+                  />
+                  <TouchableOpacity onPress={() => setShowConfirmNewPassword(!showConfirmNewPassword)} style={{ padding: 6 }}>
+                    {showConfirmNewPassword ? <EyeOff size={20} color={theme.textLight} /> : <Eye size={20} color={theme.textLight} />}
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  onPress={handleVerifyOtpAndReset}
+                  disabled={loading}
+                  style={{ backgroundColor: theme.primary, borderRadius: 12, padding: 16, alignItems: 'center', marginBottom: 12 }}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="white" />
+                  ) : (
+                    <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>Përditëso Fjalëkalimin</Text>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={handleResetPassword}
+                  disabled={loading}
+                  style={{ padding: 10, alignItems: 'center', marginBottom: 12 }}
+                >
+                  <Text style={{ color: theme.textLight, fontSize: 14 }}>Dërgo kodin përsëri</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            {!resetEmailSent && (
+              <>
+                <TouchableOpacity
+                  onPress={handleResetPassword}
+                  disabled={loading}
+                  style={{ backgroundColor: theme.primary, borderRadius: 12, padding: 16, alignItems: 'center', marginBottom: 14 }}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="white" />
+                  ) : (
+                    <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>{t.sendResetLink}</Text>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setResetEmailSent(true)}
+                  style={{ padding: 8, alignItems: 'center', marginBottom: 14 }}
+                >
+                  <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '500' }}>Keni tashmë kodin? Shkruajeni këtu</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            <TouchableOpacity
+              onPress={() => {
+                setIsReset(false);
+                setResetEmailSent(false);
+                setIsLogin(true);
+              }}
+              style={{ alignItems: 'center', padding: 8 }}
+            >
+              <Text style={{ color: theme.primary, fontWeight: '600', fontSize: 15 }}>{t.backToLogin}</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     );
   }
 

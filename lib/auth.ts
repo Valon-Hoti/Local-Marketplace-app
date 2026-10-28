@@ -82,19 +82,39 @@ export const syncUserProfile = async () => {
 };
 
 /**
+ * Generates the appropriate redirect URI for auth operations across platforms
+ */
+export const getAuthRedirectUri = (path = ''): string => {
+  if (Platform.OS === 'web') {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return path ? `${origin}${path.startsWith('/') ? path : `/${path}`}` : origin;
+  }
+  const isExpoGo =
+    Constants.appOwnership === 'expo' ||
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+  return isExpoGo
+    ? (path ? makeRedirectUri({ path }) : makeRedirectUri())
+    : (path ? makeRedirectUri({ scheme: 'localmarketplace', path }) : makeRedirectUri({ scheme: 'localmarketplace' }));
+};
+
+/**
  * Handles incoming deep link URL (e.g. from cold start or Linking event)
  */
-export const handleAuthRedirectUrl = async (url: string): Promise<boolean> => {
-  if (!url) return false;
+export const handleAuthRedirectUrl = async (
+  url: string
+): Promise<{ success: boolean; isRecovery?: boolean }> => {
+  if (!url) return { success: false };
 
   try {
     const params = parseAuthUrl(url);
+    const isRecovery = params.type === 'recovery' || url.includes('type=recovery');
 
     if (params.code) {
       const { error } = await supabase.auth.exchangeCodeForSession(params.code);
       if (!error) {
         await syncUserProfile();
-        return true;
+        return { success: true, isRecovery };
       }
     } else if (params.access_token) {
       const { error } = await supabase.auth.setSession({
@@ -103,14 +123,14 @@ export const handleAuthRedirectUrl = async (url: string): Promise<boolean> => {
       });
       if (!error) {
         await syncUserProfile();
-        return true;
+        return { success: true, isRecovery };
       }
     }
   } catch (e) {
     console.warn('Deep link auth processing error:', e);
   }
 
-  return false;
+  return { success: false };
 };
 
 /**
@@ -118,8 +138,6 @@ export const handleAuthRedirectUrl = async (url: string): Promise<boolean> => {
  */
 export const signInWithGoogle = async (): Promise<{ success: boolean; canceled?: boolean; error?: string }> => {
   try {
-    // In Expo Go, makeRedirectUri() generates exp://...
-    // In standalone native builds, it uses scheme: 'localmarketplace'
     const isExpoGo =
       Constants.appOwnership === 'expo' ||
       Constants.executionEnvironment === ExecutionEnvironment.StoreClient;

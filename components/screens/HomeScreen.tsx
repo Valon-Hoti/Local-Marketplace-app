@@ -39,6 +39,7 @@ import { HomeScreenProps, Listing } from '../../types/marketplace';
 import { CATEGORIES, CATEGORY_CONFIG, RADIUS } from '../../constants/theme';
 import { styles } from '../../constants/styles';
 import { supabase } from '../../lib/supabase';
+import { generateSearchVariants, fuzzyMatch } from '../../utils/helpers';
 import { analyzeImage } from '../../lib/vision';
 import { ListingCard, SkeletonGrid } from '../common/ListingCard';
 import { CitySelectionModal } from '../modals/CitySelectionModal';
@@ -135,19 +136,6 @@ export const HomeScreen = forwardRef(
       }
     };
 
-    useImperativeHandle(ref, () => ({
-      scrollToTopAndRefresh: () => {
-        flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
-        fetchData();
-      },
-      refreshData: () => {
-        fetchData();
-      },
-      updateItem: (updatedItem: Listing) => {
-        setListings((prev) => prev.map((item) => (item.id === updatedItem.id ? { ...item, ...updatedItem } : item)));
-      },
-    }));
-
     // FILTERS
     const [selectedCategory, setSelectedCategory] = useState('all');
     const [selectedCities, setSelectedCities] = useState<string[]>([]);
@@ -175,7 +163,15 @@ export const HomeScreen = forwardRef(
 
         const trimmedQ = searchQuery.trim();
         if (trimmedQ) {
-          q = q.ilike('title', `%${trimmedQ}%`);
+          // Generate diacritics/typo variants for fuzzy search
+          const variants = generateSearchVariants(trimmedQ);
+          if (variants.length === 1) {
+            q = q.ilike('title', `%${variants[0]}%`);
+          } else {
+            // Build OR condition: title ILIKE '%variant1%' OR title ILIKE '%variant2%' ...
+            const orConditions = variants.map(v => `title.ilike.%${v}%`).join(',');
+            q = q.or(orConditions);
+          }
         }
         if (selectedCategory !== 'all') {
           q = q.eq('category', selectedCategory);
@@ -249,6 +245,40 @@ export const HomeScreen = forwardRef(
       fetchData();
     }, [fetchData]);
 
+    const handleLogoPress = useCallback(() => {
+      dismissSearch();
+      flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+
+      const hasActiveFilters =
+        searchQuery.trim() !== '' ||
+        selectedCategory !== 'all' ||
+        (selectedCities.length > 0 && !selectedCities.includes('Të gjitha')) ||
+        priceRange.min !== '' ||
+        priceRange.max !== '';
+
+      if (hasActiveFilters) {
+        setSearchQuery('');
+        setSelectedCategory('all');
+        setSelectedCities([]);
+        setPriceRange({ min: '', max: '' });
+        setRefreshing(true);
+      } else {
+        fetchData(true);
+      }
+    }, [dismissSearch, searchQuery, selectedCategory, selectedCities, priceRange, fetchData]);
+
+    useImperativeHandle(ref, () => ({
+      scrollToTopAndRefresh: () => {
+        handleLogoPress();
+      },
+      refreshData: () => {
+        fetchData(true);
+      },
+      updateItem: (updatedItem: Listing) => {
+        setListings((prev) => prev.map((item) => (item.id === updatedItem.id ? { ...item, ...updatedItem } : item)));
+      },
+    }));
+
     // LOAD SEARCH HISTORY FROM ASYNCSTORAGE
     useEffect(() => {
       AsyncStorage.getItem('NEARBUY_SEARCH_HISTORY').then((val) => {
@@ -295,7 +325,21 @@ export const HomeScreen = forwardRef(
 
       const timer = setTimeout(async () => {
         try {
-          const { data, error } = await supabase.from('listings').select('title').ilike('title', `%${q}%`).limit(8);
+          // Generate variants for fuzzy remote search
+          const variants = generateSearchVariants(q);
+          let data: any[] | null = null;
+          let error: any = null;
+
+          if (variants.length === 1) {
+            const res = await supabase.from('listings').select('title').ilike('title', `%${variants[0]}%`).limit(8);
+            data = res.data;
+            error = res.error;
+          } else {
+            const orConditions = variants.map(v => `title.ilike.%${v}%`).join(',');
+            const res = await supabase.from('listings').select('title').or(orConditions).limit(8);
+            data = res.data;
+            error = res.error;
+          }
 
           if (!error && data && data.length > 0) {
             const titles = data.map((d: any) => d.title.trim()).filter((t: string) => Boolean(t));
@@ -355,12 +399,14 @@ export const HomeScreen = forwardRef(
       });
 
       const allCandidates = Array.from(candidateMap.values());
-      const startsWith = allCandidates.filter((item) => item.toLowerCase().startsWith(query));
-      const contains = allCandidates.filter(
-        (item) => !item.toLowerCase().startsWith(query) && item.toLowerCase().includes(query)
-      );
 
-      return [...startsWith, ...contains].slice(0, 6);
+      // Score all candidates using fuzzy matching
+      const scored = allCandidates
+        .map((item) => ({ item, score: fuzzyMatch(query, item) }))
+        .filter(({ score }) => score > 0.4)
+        .sort((a, b) => b.score - a.score);
+
+      return scored.map(({ item }) => item).slice(0, 6);
     }, [searchQuery, listings, remoteSuggestions]);
 
     const handleSelectSuggestion = useCallback(
@@ -449,15 +495,24 @@ export const HomeScreen = forwardRef(
             { backgroundColor: theme.card, borderBottomColor: theme.border, zIndex: 100, elevation: Platform.OS === 'android' ? 10 : undefined },
           ]}
         >
-          <TouchableWithoutFeedback onPress={dismissSearch}>
-            <View style={{ width: '100%', paddingVertical: 2 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <View style={{ width: '100%', paddingVertical: 2 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <TouchableOpacity
+                onPress={handleLogoPress}
+                activeOpacity={0.7}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 16 }}
+                accessibilityRole="button"
+                accessibilityLabel="NearBuy - Shko në fillim dhe rifresko"
+              >
                 <Text style={[styles.logoText, { color: theme.primary }]}>
                   NearBuy<Text style={{ color: theme.secondary }}>.</Text>
                 </Text>
-              </View>
+              </TouchableOpacity>
+              <TouchableWithoutFeedback onPress={dismissSearch}>
+                <View style={{ flex: 1, alignSelf: 'stretch' }} />
+              </TouchableWithoutFeedback>
             </View>
-          </TouchableWithoutFeedback>
+          </View>
           <View style={{ position: 'relative', zIndex: 101 }}>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <View style={[styles.searchBar, { backgroundColor: theme.inputBg, flex: 1 }]}>

@@ -1,14 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Session } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
-import * as Notifications from 'expo-notifications';
-import { handleAuthRedirectUrl } from '../lib/auth';
+import { requestNotificationPermissions, sendLocalNotification } from '../lib/notifications';
 import {
   ArrowLeft,
+  Eye,
+  EyeOff,
   Home,
+  Lock,
   MessageSquare,
   PlusCircle,
   User,
+  X,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -19,14 +22,16 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { handleAuthRedirectUrl } from '../lib/auth';
 
 import { styles } from '../constants/styles';
 import { COLORS, DARK_THEME, LIGHT_THEME } from '../constants/theme';
-import { supabase } from '../lib/supabase';
+import { checkSupportsBuyerId, supabase } from '../lib/supabase';
 import { Listing, NavItem, TRANSLATIONS } from '../types/marketplace';
 
 import { GuestPlaceholder, TabButton } from '../components/common/UIComponents';
@@ -40,16 +45,6 @@ import { ProfileScreen } from '../components/screens/ProfileScreen';
 import { SellerProfileScreen } from '../components/screens/SellerProfileScreen';
 import { SellScreen } from '../components/screens/SellScreen';
 
-if (Platform.OS !== 'web') {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-      shouldShowBanner: true,
-      shouldShowList: true,
-    }),
-  });
-}
 
 export default function App() {
   const homeScreenRef = useRef<any>(null);
@@ -102,12 +97,43 @@ export default function App() {
   const theme = themeMode === 'light' ? LIGHT_THEME : DARK_THEME;
 
   const [unreadCount, setUnreadCount] = useState(0);
+  const [showResetPasswordModal, setShowResetPasswordModal] = useState(false);
+  const [newPasswordVal, setNewPasswordVal] = useState('');
+  const [confirmPasswordVal, setConfirmPasswordVal] = useState('');
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [savingNewPass, setSavingNewPass] = useState(false);
+
+  const handleSaveNewPassword = async () => {
+    if (!newPasswordVal.trim() || newPasswordVal.length < 6) {
+      Alert.alert(t.error, t.passwordTooShort || 'Fjalëkalimi duhet të ketë të paktën 6 karaktere.');
+      return;
+    }
+    if (newPasswordVal !== confirmPasswordVal) {
+      Alert.alert(t.error, t.passMismatch || 'Fjalëkalimet nuk përputhen.');
+      return;
+    }
+    setSavingNewPass(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPasswordVal.trim() });
+      if (error) throw error;
+      Alert.alert(t.success, 'Fjalëkalimi u përditësua me sukses!');
+      setShowResetPasswordModal(false);
+      setNewPasswordVal('');
+      setConfirmPasswordVal('');
+    } catch (err: any) {
+      Alert.alert(t.error, err?.message || 'Gabim gjatë përditësimit të fjalëkalimit.');
+    } finally {
+      setSavingNewPass(false);
+    }
+  };
 
   const fetchUnreadCount = useCallback(async (userId: string) => {
     try {
+      const hasBuyerId = await checkSupportsBuyerId();
       // 1. Get my listings
       const { data: myListings } = await supabase.from('listings').select('id').eq('seller_id', userId);
       const myListingIds = myListings?.map((l) => l.id) || [];
+      const myListingIdSet = new Set(myListingIds.map((id) => String(id)));
 
       // 2. Count unread messages where I am the seller
       let count = 0;
@@ -122,17 +148,27 @@ export default function App() {
       }
 
       // 3. Count unread messages where I am the buyer
-      const { data: myConversations } = await supabase.from('messages').select('listing_id').eq('user_id', userId);
+      let buyerQuery = supabase.from('messages').select('listing_id');
+      if (hasBuyerId) {
+        buyerQuery = buyerQuery.or(`user_id.eq.${userId},buyer_id.eq.${userId}`);
+      } else {
+        buyerQuery = buyerQuery.eq('user_id', userId);
+      }
+      const { data: myConversations } = await buyerQuery;
       const myConvListingIds = [...new Set(myConversations?.map((m) => m.listing_id))];
-      const buyerListingIds = myConvListingIds.filter((id) => !myListingIds.includes(id));
+      const buyerListingIds = myConvListingIds.filter((id) => !myListingIdSet.has(String(id)));
 
       if (buyerListingIds.length > 0) {
-        const { count: buyerCount } = await supabase
+        let unreadBuyerQuery = supabase
           .from('messages')
           .select('*', { count: 'exact', head: true })
           .in('listing_id', buyerListingIds)
           .neq('user_id', userId)
           .eq('is_read', false);
+        if (hasBuyerId) {
+          unreadBuyerQuery = unreadBuyerQuery.eq('buyer_id', userId);
+        }
+        const { count: buyerCount } = await unreadBuyerQuery;
         count += buyerCount || 0;
       }
 
@@ -162,26 +198,34 @@ export default function App() {
       setLoading(false);
     });
 
-    supabase.auth.onAuthStateChange((_event, session) => {
+    const processAuthUrl = async (url: string) => {
+      const res = await handleAuthRedirectUrl(url);
+      if (res?.isRecovery) {
+        setShowResetPasswordModal(true);
+      }
+    };
+
+    supabase.auth.onAuthStateChange((event, session) => {
       setSession(session);
       if (session) {
         setIsGuest(false);
         AsyncStorage.removeItem('@is_guest');
         fetchUnreadCount(session.user.id);
       }
+      if (event === 'PASSWORD_RECOVERY') {
+        setShowResetPasswordModal(true);
+      }
     });
 
-    if (Platform.OS !== 'web') {
-      Notifications.requestPermissionsAsync();
-    }
+    requestNotificationPermissions();
 
-    // Handle OAuth redirect deep links (e.g. cold start and runtime events)
+    // Handle OAuth & Password recovery redirect deep links (e.g. cold start and runtime events)
     Linking.getInitialURL().then((url) => {
-      if (url) handleAuthRedirectUrl(url);
+      if (url) processAuthUrl(url);
     });
 
     const linkSub = Linking.addEventListener('url', (event) => {
-      if (event.url) handleAuthRedirectUrl(event.url);
+      if (event.url) processAuthUrl(event.url);
     });
 
     return () => {
@@ -196,22 +240,30 @@ export default function App() {
       .channel('global_messages')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, async (payload) => {
         const newMsg = payload.new as any;
-        if (newMsg.user_id === session.user.id) return; // Ignore my own messages
+        const msgUserIdNorm = String(newMsg?.user_id || '').toLowerCase().trim();
+        const myUserIdNorm = String(session.user.id || '').toLowerCase().trim();
+        if (msgUserIdNorm === myUserIdNorm) return; // Ignore my own messages
 
         // Check if I am involved
         const { data: listing } = await supabase.from('listings').select('seller_id, title').eq('id', newMsg.listing_id).single();
         let isForMe = false;
 
-        if (listing && listing.seller_id === session.user.id) {
+        const isMeSeller = String(listing?.seller_id || '').toLowerCase().trim() === myUserIdNorm;
+        if (listing && isMeSeller) {
           isForMe = true;
         } else {
-          const { data: myMsgs } = await supabase
-            .from('messages')
-            .select('_id')
-            .eq('listing_id', newMsg.listing_id)
-            .eq('user_id', session.user.id)
-            .limit(1);
-          if (myMsgs && myMsgs.length > 0) isForMe = true;
+          const hasBuyer = await checkSupportsBuyerId();
+          if (hasBuyer && newMsg.buyer_id) {
+            isForMe = String(newMsg.buyer_id).toLowerCase().trim() === myUserIdNorm;
+          } else {
+            const { data: myMsgs } = await supabase
+              .from('messages')
+              .select('_id')
+              .eq('listing_id', newMsg.listing_id)
+              .eq('user_id', session.user.id)
+              .limit(1);
+            if (myMsgs && myMsgs.length > 0) isForMe = true;
+          }
         }
 
         if (isForMe) {
@@ -219,14 +271,10 @@ export default function App() {
           if (Platform.OS !== 'web') {
             const notifPref = await AsyncStorage.getItem('@notifications_enabled');
             if (notifPref !== 'false') {
-              Notifications.scheduleNotificationAsync({
-                content: {
-                  title: 'Mesazh i ri',
-                  body: `Keni një mesazh të ri tek "${listing?.title || 'Produkt'}"`,
-                  sound: 'default',
-                },
-                trigger: null,
-              });
+              sendLocalNotification(
+                'Mesazh i ri',
+                `Keni një mesazh të ri tek "${listing?.title || 'Produkt'}"`
+              );
             }
           }
         }
@@ -542,6 +590,71 @@ export default function App() {
             </View>
           );
         })}
+      </Modal>
+
+      {/* Password Reset Modal from Deep Link */}
+      <Modal
+        visible={showResetPasswordModal}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowResetPasswordModal(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: theme.card, borderRadius: 20, padding: 24, width: '100%', maxWidth: 400, borderWidth: 1, borderColor: theme.border }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Lock size={22} color={theme.primary} style={{ marginRight: 8 }} />
+                <Text style={{ fontSize: 18, fontWeight: 'bold', color: theme.text }}>Rivendos Fjalëkalimin</Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowResetPasswordModal(false)} style={{ padding: 4 }}>
+                <X size={20} color={theme.textLight} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={{ fontSize: 14, color: theme.textLight, marginBottom: 20 }}>
+              Vendosni fjalëkalimin tuaj të ri për këtë llogari:
+            </Text>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.inputBg, borderRadius: 12, paddingHorizontal: 16, marginBottom: 14 }}>
+              <TextInput
+                placeholder="Fjalëkalimi i ri (min. 6 karaktere)"
+                placeholderTextColor={theme.textLight}
+                value={newPasswordVal}
+                onChangeText={setNewPasswordVal}
+                style={{ flex: 1, color: theme.text, paddingVertical: 14, fontSize: 15 }}
+                secureTextEntry={!showNewPass}
+                autoCapitalize="none"
+              />
+              <TouchableOpacity onPress={() => setShowNewPass(!showNewPass)} style={{ padding: 6 }}>
+                {showNewPass ? <EyeOff size={18} color={theme.textLight} /> : <Eye size={18} color={theme.textLight} />}
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: theme.inputBg, borderRadius: 12, paddingHorizontal: 16, marginBottom: 20 }}>
+              <TextInput
+                placeholder="Konfirmo fjalëkalimin e ri"
+                placeholderTextColor={theme.textLight}
+                value={confirmPasswordVal}
+                onChangeText={setConfirmPasswordVal}
+                style={{ flex: 1, color: theme.text, paddingVertical: 14, fontSize: 15 }}
+                secureTextEntry={!showNewPass}
+                autoCapitalize="none"
+              />
+            </View>
+
+            <TouchableOpacity
+              onPress={handleSaveNewPassword}
+              disabled={savingNewPass}
+              style={{ backgroundColor: theme.primary, borderRadius: 12, padding: 15, alignItems: 'center' }}
+            >
+              {savingNewPass ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <Text style={{ color: 'white', fontWeight: 'bold', fontSize: 16 }}>Ruaj Fjalëkalimin e Ri</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );

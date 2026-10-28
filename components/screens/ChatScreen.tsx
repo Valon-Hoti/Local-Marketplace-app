@@ -67,7 +67,7 @@ export function ChatScreen({ session, listing, onBack, theme, t, onViewListingDe
       if (hasBuyerId && currentBuyerId) {
         readUpdate = readUpdate.eq('buyer_id', currentBuyerId);
       }
-      readUpdate.then();
+      readUpdate.then(() => {}, () => {});
 
       let msgQuery = supabase.from('messages').select('*').eq('listing_id', listing.id);
       if (hasBuyerId && currentBuyerId) {
