@@ -7,10 +7,12 @@
 
 👉 **[Kliko këtu për ta hapur NearBuy (Web Preview)](https://valon-hoti.github.io/Local-Marketplace-app/)**
 
-> **📱 Shënim i rëndësishëm:** NearBuy është një **aplikacion mobil** i dizajnuar për **iOS dhe Android**. Linku më sipër hap një **preview interaktiv në shfletues** (në kompjuter shfaqet brenda kornizës së telefonit, por për përvojën e plotë native dhe gjestet mobile rekomandohet ta hapni nga telefoni duke skanuar QR kodin më poshtë).
+> **📱 Shënim i rëndësishëm:** NearBuy është një **aplikacion mobil** i dizajnuar për **iOS dhe Android**. Linku më sipër hap një **Web Preview** në shfletues dhe nuk pasqyron 100% animacionet dhe përvojën e aplikacionit native.
+>
+> **📲 Për ta provuar 100% si aplikacion native në telefon:** instaloni aplikacionin falas **Expo Go** (nga App Store ose Play Store) dhe skanoni QR kodin më poshtë:
 
 <p align="left">
-  <img src="assets/images/nearbuy-qr.svg" width="148" alt="QR Code për të hapur NearBuy në telefon" />
+  <img src="assets/images/nearbuy-qr.svg" width="160" alt="QR Code për të hapur NearBuy në Expo Go" />
 </p>
 
 ---
