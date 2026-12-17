@@ -5,7 +5,13 @@
 > **Projekti i Temës së Diplomës**  
 > Aplikacion modern cross-platform i ndërtuar me **React Native (Expo)**, **TypeScript**, **Supabase** dhe **Google Cloud Vision AI**.
 
-👉 **[Kliko këtu për ta hapur NearBuy direkt në shfletues](https://valon-hoti.github.io/Local-Marketplace-app/)**
+👉 **[Kliko këtu për ta hapur NearBuy (Web Preview)](https://valon-hoti.github.io/Local-Marketplace-app/)**
+
+> **📱 Shënim i rëndësishëm:** NearBuy është një **aplikacion mobil** i dizajnuar për **iOS dhe Android**. Linku më sipër hap një **preview interaktiv në shfletues** (në kompjuter shfaqet brenda kornizës së telefonit, por për përvojën e plotë native dhe gjestet mobile rekomandohet ta hapni nga telefoni duke skanuar QR kodin më poshtë).
+
+<p align="left">
+  <img src="assets/images/nearbuy-qr.svg" width="148" alt="QR Code për të hapur NearBuy në telefon" />
+</p>
 
 ---
 
