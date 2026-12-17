@@ -100,6 +100,8 @@ export const ProfileScreen = memo(
       const [avatarZoomed, setAvatarZoomed] = useState(false);
       const [sellerRating, setSellerRating] = useState<number | null>(null);
       const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+      const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
+      const [deletingListing, setDeletingListing] = useState(false);
 
       const fetchProfile = useCallback(async () => {
         if (!session?.user) return;
@@ -227,17 +229,43 @@ export const ProfileScreen = memo(
         if (!result.canceled) setAvatar(result.assets[0].uri);
       };
 
+      const performDeleteListing = async (id: number) => {
+        if (!session?.user?.id || deletingListing) return;
+        setDeletingListing(true);
+        try {
+          const { error } = await supabase
+            .from('listings')
+            .delete()
+            .eq('id', id)
+            .eq('seller_id', session.user.id);
+          if (error) {
+            if (Platform.OS === 'web' && typeof window !== 'undefined') {
+              window.alert(error.message);
+            } else {
+              Alert.alert(t.error || 'Error', error.message);
+            }
+            return;
+          }
+          setListings((prev) => prev.filter((item) => item.id !== id));
+          fetchData();
+        } finally {
+          setDeletingListing(false);
+          setDeleteTargetId(null);
+        }
+      };
+
       const deleteListing = async (id: number) => {
         if (!session?.user?.id) return;
+        if (Platform.OS === 'web') {
+          setDeleteTargetId(id);
+          return;
+        }
         Alert.alert(t.delete, t.deleteConfirm, [
           { text: t.no, style: 'cancel' },
           {
             text: t.yes,
             style: 'destructive',
-            onPress: async () => {
-              await supabase.from('listings').delete().eq('id', id).eq('seller_id', session.user.id);
-              fetchData();
-            },
+            onPress: () => performDeleteListing(id),
           },
         ]);
       };
@@ -547,6 +575,73 @@ export const ProfileScreen = memo(
             t={t}
           />
 
+          {/* CONFIRM DELETE LISTING MODAL (WEB / SAFARI COMPATIBLE) */}
+          <Modal
+            visible={deleteTargetId !== null}
+            transparent
+            animationType="fade"
+            onRequestClose={() => {
+              if (!deletingListing) setDeleteTargetId(null);
+            }}
+          >
+            <View
+              style={{
+                flex: 1,
+                backgroundColor: 'rgba(0,0,0,0.5)',
+                justifyContent: 'center',
+                alignItems: 'center',
+                padding: 24,
+              }}
+            >
+              <View
+                style={{
+                  width: '100%',
+                  maxWidth: 360,
+                  backgroundColor: theme.card,
+                  borderRadius: RADIUS.lg,
+                  padding: 20,
+                  borderWidth: 1,
+                  borderColor: theme.border,
+                }}
+              >
+                <Text style={{ fontSize: 17, fontWeight: '700', color: theme.text, marginBottom: 8 }}>
+                  {t.delete}
+                </Text>
+                <Text style={{ fontSize: 14, color: theme.textLight, marginBottom: 20, lineHeight: 20 }}>
+                  {t.deleteConfirm}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end' }}>
+                  <TouchableOpacity
+                    disabled={deletingListing}
+                    onPress={() => setDeleteTargetId(null)}
+                    style={{
+                      paddingVertical: 10,
+                      paddingHorizontal: 16,
+                      borderRadius: RADIUS.md,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                    }}
+                  >
+                    <Text style={{ color: theme.text, fontWeight: '600', fontSize: 14 }}>{t.no}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={deletingListing}
+                    onPress={() => deleteTargetId !== null && performDeleteListing(deleteTargetId)}
+                    style={{
+                      paddingVertical: 10,
+                      paddingHorizontal: 18,
+                      borderRadius: RADIUS.md,
+                      backgroundColor: theme.danger,
+                      opacity: deletingListing ? 0.6 : 1,
+                    }}
+                  >
+                    <Text style={{ color: 'white', fontWeight: '700', fontSize: 14 }}>{t.yes}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          </Modal>
+
           {!session?.user ? (
             <View style={{ flex: 1, backgroundColor: theme.background }}>
               <View
@@ -825,7 +920,13 @@ export const ProfileScreen = memo(
                         <TouchableOpacity onPress={() => onEdit(item)} style={styles.iconBtn}>
                           <Edit size={18} color={theme.primary} />
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={() => deleteListing(item.id)} style={[styles.iconBtn, { backgroundColor: '#FEF2F2' }]}>
+                        <TouchableOpacity
+                          onPress={(e: any) => {
+                            e?.stopPropagation?.();
+                            deleteListing(item.id);
+                          }}
+                          style={[styles.iconBtn, { backgroundColor: '#FEF2F2' }]}
+                        >
                           <Trash2 size={18} color={theme.danger} />
                         </TouchableOpacity>
                       </View>
