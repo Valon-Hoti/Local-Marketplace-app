@@ -1,7 +1,11 @@
 # NearBuy — Aplikacion Mobil për Tregun Lokal (Local Marketplace)
 
+[![Hap NearBuy Live](https://img.shields.io/badge/Provo%20NearBuy%20Live-Hap%20Aplikacionin-4F46E5?style=for-the-badge&logo=googlechrome&logoColor=white)](https://valon-hoti.github.io/Local-Marketplace-app/)
+
 > **Projekti i Temës së Diplomës**  
 > Aplikacion modern cross-platform i ndërtuar me **React Native (Expo)**, **TypeScript**, **Supabase** dhe **Google Cloud Vision AI**.
+
+👉 **[Kliko këtu për ta hapur NearBuy direkt në shfletues](https://valon-hoti.github.io/Local-Marketplace-app/)**
 
 ---
 
