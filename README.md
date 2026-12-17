@@ -9,7 +9,7 @@
 
 > **📱 Shënim i rëndësishëm:** NearBuy është një **aplikacion mobil** i dizajnuar për **iOS dhe Android**. Linku më sipër hap një **Web Preview** në shfletues dhe nuk pasqyron 100% animacionet dhe përvojën e aplikacionit native.
 >
-> **📲 Për ta provuar 100% si aplikacion native në telefon:** instaloni aplikacionin falas **Expo Go** (nga App Store ose Play Store) dhe skanoni QR kodin më poshtë:
+> **📲 Për ta provuar 100% si aplikacion native në telefon:** instaloni aplikacionin falas **Expo Go** (nga App Store ose Play Store) dhe skanoni QR kodin më poshtë *(shënim: për arsye sigurie të Expo-së, Expo Go kërkon të jeni të kyçur me një llogari të autorizuar të projektit)*:
 
 <p align="left">
   <img src="assets/images/nearbuy-qr.svg" width="160" alt="QR Code për të hapur NearBuy në Expo Go" />

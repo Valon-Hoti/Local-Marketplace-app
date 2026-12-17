@@ -22,6 +22,7 @@ function shouldShowDesktopFrame(): boolean {
 
 export function DesktopPreviewShell({ children }: { children: React.ReactNode }) {
   const [showFrame, setShowFrame] = useState(false);
+  const [frameScale, setFrameScale] = useState(1);
   const [reloadKey, setReloadKey] = useState(0);
   const [urls, setUrls] = useState({ iframeUrl: '', fullUrl: '' });
 
@@ -30,6 +31,8 @@ export function DesktopPreviewShell({ children }: { children: React.ReactNode })
       const desktop = shouldShowDesktopFrame();
       setShowFrame(desktop);
       if (desktop) {
+        const availableH = Math.max(520, window.innerHeight - 48);
+        setFrameScale(Math.min(1, availableH / 872));
         const mobileUrl = new URL(window.location.href);
         mobileUrl.searchParams.set('mobile', '1');
         const fullUrl = new URL(window.location.href);
@@ -74,35 +77,43 @@ export function DesktopPreviewShell({ children }: { children: React.ReactNode })
           width: '100%',
         }}
       >
-        {/* iPhone 16 Proportions Phone Frame (393x852 inner viewport) */}
+        {/* iPhone 16 Exact Viewport (393x852) scaled cleanly to fit laptop height */}
         <div
           style={{
-            height: 'min(872px, calc(100vh - 40px))',
-            aspectRatio: '413 / 872',
-            width: 'auto',
-            maxWidth: '413px',
-            backgroundColor: '#0b0f19',
-            borderRadius: '48px',
-            padding: '10px',
-            boxShadow: '0 28px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.16)',
-            boxSizing: 'border-box',
-            display: 'flex',
-            flexDirection: 'column',
+            width: `${Math.round(413 * frameScale)}px`,
+            height: `${Math.round(872 * frameScale)}px`,
             flexShrink: 0,
+            position: 'relative',
           }}
         >
-          <iframe
-            key={reloadKey}
-            src={urls.iframeUrl}
-            title="NearBuy iPhone 16 Preview"
+          <div
             style={{
-              width: '100%',
-              height: '100%',
-              border: 'none',
-              borderRadius: '38px',
-              backgroundColor: '#ffffff',
+              width: '413px',
+              height: '872px',
+              transform: `scale(${frameScale})`,
+              transformOrigin: 'top left',
+              backgroundColor: '#0b0f19',
+              borderRadius: '50px',
+              padding: '10px',
+              boxShadow: '0 28px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.16)',
+              boxSizing: 'border-box',
+              display: 'flex',
+              flexDirection: 'column',
             }}
-          />
+          >
+            <iframe
+              key={reloadKey}
+              src={urls.iframeUrl}
+              title="NearBuy iPhone 16 Preview"
+              style={{
+                width: '393px',
+                height: '852px',
+                border: 'none',
+                borderRadius: '40px',
+                backgroundColor: '#ffffff',
+              }}
+            />
+          </div>
         </div>
 
         {/* Desktop Info & Expo Go QR Card */}
@@ -185,7 +196,10 @@ export function DesktopPreviewShell({ children }: { children: React.ReactNode })
                 textAlign: 'center',
               }}
             >
-              Instaloni aplikacionin falas <strong>Expo Go</strong> (App Store / Play Store) dhe skanoni këtë QR Code.
+              Instaloni <strong>Expo Go</strong> (iOS/Android) dhe skanoni kodin.{' '}
+              <span style={{ color: '#64748b' }}>
+                (Expo kërkon llogari të autorizuar të projektit në Expo Go.)
+              </span>
             </p>
           </div>
 
